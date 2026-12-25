@@ -1,0 +1,29 @@
+services:
+  api:
+    environment:
+      CORS_ORIGINS: https://${DOMAIN:?Set DOMAIN}
+      FORWARDED_ALLOW_IPS: 172.28.91.2
+    networks:
+      - default
+      - proxy
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    command: ["caddy", "reverse-proxy", "--from", "${DOMAIN:?Set DOMAIN}", "--to", "api:8000"]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddydata:/data
+      - caddyconfig:/config
+    networks:
+      proxy:
+        ipv4_address: 172.28.91.2
+networks:
+  proxy:
+    ipam:
+      config:
+        - subnet: 172.28.91.0/24
+volumes:
+  caddydata:
+  caddyconfig:

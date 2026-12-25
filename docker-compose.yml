@@ -1,0 +1,67 @@
+name: besspredel
+
+x-backend: &backend
+  build: .
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+x-env: &env
+  DATABASE_URL: postgresql+psycopg://shop:${POSTGRES_PASSWORD:-shop_local_only}@postgres:5432/shop
+  REDIS_URL: redis://redis:6379/0
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: shop
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shop_local_only}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shop -d shop -h 127.0.0.1"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  api:
+    <<: *backend
+    ports:
+      - "127.0.0.1:${SHOP_PORT:-8000}:8000"
+    environment:
+      <<: *env
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000}
+      JWT_SECRET: ${JWT_SECRET:-}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  worker:
+    <<: *backend
+    environment: *env
+    depends_on:
+      api:
+        condition: service_healthy
+    command: ["celery","-A","app.orders.tasks:celery","worker","--loglevel=INFO","--concurrency=2","--beat","--schedule=/tmp/celerybeat-schedule","--pidfile=/tmp/celery.pid"]
+volumes:
+  pgdata:
+  redisdata:
